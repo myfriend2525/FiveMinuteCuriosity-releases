@@ -84,22 +84,12 @@ ESQUEMA_PREGUNTAS = {
 ESQUEMA_REVISION = {
     "type": "OBJECT",
     "properties": {
-        "respuestas": {
-            "type": "ARRAY",
-            "items": {
-                "type": "OBJECT",
-                "properties": {
-                    "numero": {"type": "INTEGER"},
-                    "respuesta": {"type": "INTEGER"},
-                    "segura": {"type": "BOOLEAN"},
-                    "apta": {"type": "BOOLEAN"},
-                    "explicacion_correcta": {"type": "BOOLEAN"},
-                },
-                "required": ["numero", "respuesta", "segura", "apta", "explicacion_correcta"],
-            },
-        }
+        "respuesta": {"type": "INTEGER"},
+        "segura": {"type": "BOOLEAN"},
+        "apta": {"type": "BOOLEAN"},
+        "explicacion_correcta": {"type": "BOOLEAN"},
     },
-    "required": ["respuestas"],
+    "required": ["respuesta", "segura", "apta", "explicacion_correcta"],
 }
 
 INSTRUCCIONES = """Escribes preguntas para Five-Minute Curiosity, una app gratuita de cultura general en español latinoamericano,
@@ -176,45 +166,32 @@ def pedir_preguntas(tema: str, cuantas: int, existentes: list[str]) -> list[dict
 
 
 def revisar(preguntas: list[dict]) -> list[dict]:
-    """Otra pasada responde sin ver la respuesta marcada; solo quedan las que coinciden, seguras y aptas."""
-    if not preguntas:
-        return []
-    lista = "\n\n".join(
-        f"{i}. {p['pregunta']}\n" + "\n".join(f"   {j}) {o}" for j, o in enumerate(p["opciones"]))
-        + f"\n   Explicación propuesta: {p['explicacion']}"
-        for i, p in enumerate(preguntas)
-    )
-    prompt = (
-        "Responde cada pregunta con el índice (0 a 3) de la opción correcta. 'segura' es true solo si estás seguro de que "
-        "hay exactamente una opción correcta y es un hecho bien establecido. 'apta' es true si la pregunta es adecuada para "
-        f"todas las edades y no toca temas polémicos. 'explicacion_correcta' es false solo si la explicación propuesta "
-        "contiene algún dato que sabes que es falso o muy dudoso; si todo lo que dice es correcto, true.\n\n{lista}"
-    )
-    lista_r = gemini(prompt, ESQUEMA_REVISION, 0.0).get("respuestas", [])
-    numeros = sorted(r["numero"] for r in lista_r)
-    if numeros == list(range(len(preguntas))):
-        respuestas = {r["numero"]: r for r in lista_r}
-    elif numeros == list(range(1, len(preguntas) + 1)):  # Gemini a veces numera desde 1
-        respuestas = {r["numero"] - 1: r for r in lista_r}
-    elif len(lista_r) == len(preguntas):  # numeración rara: se usa el orden
-        respuestas = dict(enumerate(lista_r))
-    else:
-        print(f"  revisión incompleta: {numeros}")
-        respuestas = {r["numero"]: r for r in lista_r}
+    """Otra llamada responde cada pregunta sin ver la respuesta marcada; solo quedan las que coinciden, seguras y aptas."""
     buenas = []
-    for i, p in enumerate(preguntas):
-        r = respuestas.get(i)
-        if r and r["respuesta"] == p["correcta"] and r["segura"] and r["apta"] and r.get("explicacion_correcta"):
-            buenas.append(p)
+    for p in preguntas:
+        opciones = "\n".join(f"{j}) {o}" for j, o in enumerate(p["opciones"]))
+        prompt = (
+            "Responde esta pregunta con el índice (0 a 3) de la opción correcta.\n"
+            "'segura': true solo si hay exactamente una opción correcta y es un hecho bien establecido.\n"
+            "'apta': true si es adecuada para todas las edades y no toca temas polémicos.\n"
+            "'explicacion_correcta': false solo si la explicación contiene algún dato que sabes que es falso o muy dudoso.\n\n"
+            f"Pregunta: {p['pregunta']}\n{opciones}\n\nExplicación propuesta: {p['explicacion']}"
+        )
+        try:
+            r = gemini(prompt, ESQUEMA_REVISION, 0.0)
+        except SystemExit as e:
+            print(f"  revisión fallida: {e}")
+            continue
+        fallas = [m for m, mal in [
+            (f"respondió {r.get('respuesta')} y no {p['correcta']}", r.get("respuesta") != p["correcta"]),
+            ("no segura", not r.get("segura")), ("no apta", not r.get("apta")),
+            ("explicación dudosa", not r.get("explicacion_correcta")),
+        ] if mal]
+        if fallas:
+            print(f"  descartada ({', '.join(fallas)}): {p['pregunta']}")
         else:
-            motivo = "sin revisión" if not r else ", ".join(
-                m for m, mal in [
-                    (f"respondió {r['respuesta']} y no {p['correcta']}", r["respuesta"] != p["correcta"]),
-                    ("no segura", not r["segura"]), ("no apta", not r["apta"]),
-                    ("explicación dudosa", not r.get("explicacion_correcta")),
-                ] if mal
-            )
-            print(f"  descartada ({motivo}): {p['pregunta']}")
+            buenas.append(p)
+        time.sleep(2)  # sin pasarse del límite por minuto del plan gratuito
     return buenas
 
 
