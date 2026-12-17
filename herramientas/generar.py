@@ -93,8 +93,9 @@ ESQUEMA_REVISION = {
                     "respuesta": {"type": "INTEGER"},
                     "segura": {"type": "BOOLEAN"},
                     "apta": {"type": "BOOLEAN"},
+                    "explicacion_correcta": {"type": "BOOLEAN"},
                 },
-                "required": ["numero", "respuesta", "segura", "apta"],
+                "required": ["numero", "respuesta", "segura", "apta", "explicacion_correcta"],
             },
         }
     },
@@ -111,7 +112,10 @@ apta para todas las edades (también adolescentes). Reglas:
 - Explicación de 20 a 60 palabras: por qué la respuesta es correcta y un dato curioso extra. Tono cercano, sin emojis.
 - "nivel": 1 fácil, 2 medio, 3 difícil. Mezcla los niveles.
 - "imagen": la palabra de esta lista que mejor ilustre la pregunta: LISTA_IMAGENES.
-- Usa español neutro de América Latina y el sistema métrico.""".replace("LISTA_IMAGENES", " ".join(IMAGENES))
+- Usa español neutro de América Latina y el sistema métrico, con ortografía perfecta: tildes, ñ y signos de apertura
+  (la pregunta empieza con ¿).
+- Nada de superlativos subjetivos ("obra cumbre", "el mejor", "el más importante") ni etimologías dudosas.
+- El dato curioso de la explicación debe ser tan seguro como la respuesta; si dudas, no lo incluyas.""".replace("LISTA_IMAGENES", " ".join(IMAGENES))
 
 
 def ahora_bogota() -> dt.date:
@@ -177,18 +181,20 @@ def revisar(preguntas: list[dict]) -> list[dict]:
         return []
     lista = "\n\n".join(
         f"{i}. {p['pregunta']}\n" + "\n".join(f"   {j}) {o}" for j, o in enumerate(p["opciones"]))
+        + f"\n   Explicación propuesta: {p['explicacion']}"
         for i, p in enumerate(preguntas)
     )
     prompt = (
         "Responde cada pregunta con el índice (0 a 3) de la opción correcta. 'segura' es true solo si estás seguro de que "
         "hay exactamente una opción correcta y es un hecho bien establecido. 'apta' es true si la pregunta es adecuada para "
-        f"todas las edades y no toca temas polémicos.\n\n{lista}"
+        f"todas las edades y no toca temas polémicos. 'explicacion_correcta' es true solo si TODOS los datos de la explicación "
+        "propuesta son exactos y verificables (sé estricto: ante la menor duda, false).\n\n{lista}"
     )
     respuestas = {r["numero"]: r for r in gemini(prompt, ESQUEMA_REVISION, 0.0).get("respuestas", [])}
     buenas = []
     for i, p in enumerate(preguntas):
         r = respuestas.get(i)
-        if r and r["respuesta"] == p["correcta"] and r["segura"] and r["apta"]:
+        if r and r["respuesta"] == p["correcta"] and r["segura"] and r["apta"] and r.get("explicacion_correcta"):
             buenas.append(p)
         else:
             print(f"  descartada: {p['pregunta']}")
@@ -196,6 +202,15 @@ def revisar(preguntas: list[dict]) -> list[dict]:
 
 
 # ── Validación ──────────────────────────────────────────────────────────────
+
+def bien_escrita(p: dict) -> bool:
+    """Descarta textos sin tildes ni ñ (Gemini a veces escribe 'Cual', 'Espanol') y preguntas sin '¿'."""
+    pregunta = p["pregunta"].strip()
+    if pregunta.endswith("?") and "¿" not in pregunta:
+        return False
+    texto = pregunta + " " + p["explicacion"]
+    return any(c in texto for c in "áéíóúñÁÉÍÓÚÑü")
+
 
 def valida(p: dict, vistas: set[str]) -> bool:
     try:
@@ -208,6 +223,7 @@ def valida(p: dict, vistas: set[str]) -> bool:
             and 0 <= int(p["correcta"]) <= 3
             and 60 <= len(p["explicacion"].strip()) <= 600
             and normal(p["pregunta"]) not in vistas
+            and bien_escrita(p)
         )
     except (KeyError, TypeError, ValueError):
         return False
@@ -245,6 +261,11 @@ def main() -> None:
 
     banco = json.loads(BANCO.read_text(encoding="utf-8")) if BANCO.exists() else {"version": 1, "questions": []}
     preguntas = banco.get("questions", [])
+    quitar = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--quitar=")), os.environ.get("QUITAR", ""))
+    quitar_ids = {x.strip() for x in quitar.split(",") if x.strip()}
+    if quitar_ids:
+        preguntas = [p for p in preguntas if p["id"] not in quitar_ids]
+        print(f"Quitadas: {sorted(quitar_ids)}")
     vistas = {normal(p["q"]) for p in preguntas}
     sello = hoy.strftime("%Y%m%d")
 
@@ -257,7 +278,11 @@ def main() -> None:
         if not simular:
             crudas = revisar(crudas)
         for p in crudas[:por_tema]:
-            ident = f"g{sello}-{tema[:3]}-{len([n for n in nuevas if n['topic'] == tema]) + 1}"
+            usados = {q["id"] for q in preguntas} | {q["id"] for q in nuevas}
+            n = 1
+            while f"g{sello}-{tema[:3]}-{n}" in usados:
+                n += 1
+            ident = f"g{sello}-{tema[:3]}-{n}"
             q = a_formato_app(p, tema, ident, rnd)
             vistas.add(normal(q["q"]))
             nuevas.append(q)
