@@ -71,7 +71,7 @@ ESQUEMA_PREGUNTAS = {
                     "opciones": {"type": "ARRAY", "items": {"type": "STRING"}, "minItems": 4, "maxItems": 4},
                     "correcta": {"type": "INTEGER"},
                     "explicacion": {"type": "STRING"},
-                    "imagen": {"type": "STRING", "enum": IMAGENES},
+                    "imagen": {"type": "STRING"},
                     "nivel": {"type": "INTEGER"},
                 },
                 "required": ["pregunta", "opciones", "correcta", "explicacion", "imagen", "nivel"],
@@ -110,8 +110,8 @@ apta para todas las edades (también adolescentes). Reglas:
 - "correcta" es el índice (0 a 3) de la opción correcta.
 - Explicación de 20 a 60 palabras: por qué la respuesta es correcta y un dato curioso extra. Tono cercano, sin emojis.
 - "nivel": 1 fácil, 2 medio, 3 difícil. Mezcla los niveles.
-- "imagen": la que mejor ilustre la pregunta de la lista permitida.
-- Usa español neutro de América Latina y el sistema métrico."""
+- "imagen": la palabra de esta lista que mejor ilustre la pregunta: LISTA_IMAGENES.
+- Usa español neutro de América Latina y el sistema métrico.""".replace("LISTA_IMAGENES", " ".join(IMAGENES))
 
 
 def ahora_bogota() -> dt.date:
