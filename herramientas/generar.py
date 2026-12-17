@@ -190,7 +190,17 @@ def revisar(preguntas: list[dict]) -> list[dict]:
         f"todas las edades y no toca temas polémicos. 'explicacion_correcta' es false solo si la explicación propuesta "
         "contiene algún dato que sabes que es falso o muy dudoso; si todo lo que dice es correcto, true.\n\n{lista}"
     )
-    respuestas = {r["numero"]: r for r in gemini(prompt, ESQUEMA_REVISION, 0.0).get("respuestas", [])}
+    lista_r = gemini(prompt, ESQUEMA_REVISION, 0.0).get("respuestas", [])
+    numeros = sorted(r["numero"] for r in lista_r)
+    if numeros == list(range(len(preguntas))):
+        respuestas = {r["numero"]: r for r in lista_r}
+    elif numeros == list(range(1, len(preguntas) + 1)):  # Gemini a veces numera desde 1
+        respuestas = {r["numero"] - 1: r for r in lista_r}
+    elif len(lista_r) == len(preguntas):  # numeración rara: se usa el orden
+        respuestas = dict(enumerate(lista_r))
+    else:
+        print(f"  revisión incompleta: {numeros}")
+        respuestas = {r["numero"]: r for r in lista_r}
     buenas = []
     for i, p in enumerate(preguntas):
         r = respuestas.get(i)
