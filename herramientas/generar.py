@@ -187,8 +187,8 @@ def revisar(preguntas: list[dict]) -> list[dict]:
     prompt = (
         "Responde cada pregunta con el índice (0 a 3) de la opción correcta. 'segura' es true solo si estás seguro de que "
         "hay exactamente una opción correcta y es un hecho bien establecido. 'apta' es true si la pregunta es adecuada para "
-        f"todas las edades y no toca temas polémicos. 'explicacion_correcta' es true solo si TODOS los datos de la explicación "
-        "propuesta son exactos y verificables (sé estricto: ante la menor duda, false).\n\n{lista}"
+        f"todas las edades y no toca temas polémicos. 'explicacion_correcta' es false solo si la explicación propuesta "
+        "contiene algún dato que sabes que es falso o muy dudoso; si todo lo que dice es correcto, true.\n\n{lista}"
     )
     respuestas = {r["numero"]: r for r in gemini(prompt, ESQUEMA_REVISION, 0.0).get("respuestas", [])}
     buenas = []
@@ -197,7 +197,14 @@ def revisar(preguntas: list[dict]) -> list[dict]:
         if r and r["respuesta"] == p["correcta"] and r["segura"] and r["apta"] and r.get("explicacion_correcta"):
             buenas.append(p)
         else:
-            print(f"  descartada: {p['pregunta']}")
+            motivo = "sin revisión" if not r else ", ".join(
+                m for m, mal in [
+                    (f"respondió {r['respuesta']} y no {p['correcta']}", r["respuesta"] != p["correcta"]),
+                    ("no segura", not r["segura"]), ("no apta", not r["apta"]),
+                    ("explicación dudosa", not r.get("explicacion_correcta")),
+                ] if mal
+            )
+            print(f"  descartada ({motivo}): {p['pregunta']}")
     return buenas
 
 
