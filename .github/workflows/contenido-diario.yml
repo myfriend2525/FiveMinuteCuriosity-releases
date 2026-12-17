@@ -1,0 +1,40 @@
+# Cada día genera preguntas nuevas con Gemini y publica contenido/banco.json, que la app descarga.
+# Necesita el secreto GEMINI_API_KEY (Settings > Secrets and variables > Actions > New repository secret).
+name: Contenido diario
+
+on:
+  schedule:
+    - cron: "15 9 * * *" # 4:15 a. m. en Colombia (09:15 UTC): el reto está listo antes de que la gente se despierte
+  workflow_dispatch: {} # botón "Run workflow" para generarlo a mano
+
+permissions:
+  contents: write
+
+concurrency:
+  group: contenido
+  cancel-in-progress: false
+
+jobs:
+  generar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Generar preguntas
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          POR_TEMA: ${{ vars.POR_TEMA || '2' }}
+          PYTHONIOENCODING: utf-8
+        run: python herramientas/generar.py
+      - name: Publicar
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add contenido/banco.json
+          if git diff --cached --quiet; then echo "Sin cambios"; exit 0; fi
+          git commit -m "Preguntas del $(TZ=America/Bogota date +%F)"
+          git push
